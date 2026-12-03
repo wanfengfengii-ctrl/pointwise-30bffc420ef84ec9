@@ -10,6 +10,17 @@ class FinishedSample:
     assembly: AssemblyResult
 
 
+@dataclass(frozen=True)
+class LightRecord:
+    """测光轮结课单：frozen 载荷为带 kind='light' 的完整 JSON 对象。"""
+
+    record_id: int
+    data: dict
+
+    def to_wire(self):
+        return {'record_id': self.record_id, **self.data}
+
+
 class RecordStore:
     def __init__(self, db):
         self.db = db
@@ -34,8 +45,27 @@ class RecordStore:
                                         (assembly.round_id,)).fetchone()[0]
         return self.read_record(record_id)
 
+    def seal_light(self, wire):
+        payload = json.dumps(wire, ensure_ascii=False)
+        with self.db:
+            self.db.execute('''
+                INSERT INTO finished_samples (round_id, frozen) VALUES (?, ?)
+                ON CONFLICT (round_id) DO NOTHING
+            ''', (wire['round_id'], payload))
+            record_id = self.db.execute('SELECT record_id FROM finished_samples WHERE round_id = ?',
+                                        (wire['round_id'],)).fetchone()[0]
+        return self.read_record(record_id)
+
+    def record_id_for_round(self, round_id):
+        row = self.db.execute('SELECT record_id FROM finished_samples WHERE round_id = ?',
+                              (round_id,)).fetchone()
+        return row[0] if row is not None else None
+
     def read_record(self, record_id):
         row = self.db.execute('SELECT frozen FROM finished_samples WHERE record_id = ?', (record_id,)).fetchone()
         if row is None:
             raise LookupError('无此结课单')
-        return FinishedSample(record_id, AssemblyResult.from_wire(json.loads(row[0])))
+        data = json.loads(row[0])
+        if data.get('kind') == 'light':
+            return LightRecord(record_id, data)
+        return FinishedSample(record_id, AssemblyResult.from_wire(data))

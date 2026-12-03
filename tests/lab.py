@@ -245,7 +245,8 @@ class Lab:
 
     def count(self, service, table):
         allowed = {'proofs', 'rounds', 'page_offers', 'mounts', 'mount_receipts', 'finished_samples',
-                   'reference_samples', 'card_revisions', 'station_settlements'}
+                   'reference_samples', 'card_revisions', 'station_settlements',
+                   'light_rounds', 'light_readings', 'light_checks'}
         if table not in allowed:
             raise ValueError('未知检查表')
         with closing(sqlite3.connect(self.path / f'{service}.sqlite3')) as db:

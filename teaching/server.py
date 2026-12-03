@@ -16,15 +16,24 @@ from bench.forms import handle_bench_page, handle_mount_post, handle_receipt_get
 from bench.mounts import MountConflict, MountStore
 from bench.options import OptionStore, ReceivedPage
 from finish.evidence import FinishConflict
-from finish.pages import handle_archive_get, handle_finish_post
+from finish.pages import handle_finish_post
 from finish.records import RecordStore
 from finish.service import FinishService
 from materials.bootstrap import initialize_catalog
 from materials.catalog import Catalog
 from materials.frames import LEFT, RIGHT, parse_side
 from proof.editions import ProofStore
-from teaching.delivery import StationClient, StationUnavailable, deliver_confirmed_pages
-from teaching.pages import handle_change_post, handle_round_post, render_home, round_result
+from teaching.delivery import StationClient, StationUnavailable
+from teaching.light import LightConflict, LightRoundStore, deliver_light_aware, deliver_round
+from teaching.light_pages import (
+    handle_light_check_post,
+    handle_light_finish_post,
+    handle_light_reading_post,
+    handle_light_round_post,
+    handle_record_get,
+    round_get,
+)
+from teaching.pages import handle_change_post, handle_round_post, render_home
 from teaching.rounds import RoundConflict, RoundStore
 
 
@@ -113,7 +122,7 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 data = self._read_body() if self.command == 'POST' else {}
                 status, payload, body = self.server.dispatch(self.command, parts, data)
-        except (RoundConflict, MountConflict, FinishConflict) as error:
+        except (RoundConflict, MountConflict, FinishConflict, LightConflict) as error:
             status, payload, body = self._error(409, str(error))
         except LookupError as error:
             # Missing internal fields are a malformed payload, not a missing receipt.
@@ -171,11 +180,14 @@ def create_teaching_server(config, address=('127.0.0.1', 8040)):
         proofs.create_schema()
         rounds.create_schema()
         records.create_schema()
-        deliver_confirmed_pages(rounds.publication, client)
+        lights = LightRoundStore(db)
+        lights.create_schema()
+        deliver_light_aware(rounds, lights, client)
 
     def dispatch(method, parts, data):
         with _database(path) as db:
             catalog, proofs, rounds, records = _teaching_stores(db)
+            lights = LightRoundStore(db)
             finish = FinishService(rounds, client, records)
             match method, parts:
                 case 'GET', []:
@@ -205,19 +217,35 @@ def create_teaching_server(config, address=('127.0.0.1', 8040)):
                 case 'POST', ['rounds']:
                     data['proof_id'] = _number(data.get('proof_id'), '校样号', positive=True)
                     return handle_round_post(rounds, client, data)
+                case 'POST', ['light-rounds']:
+                    return handle_light_round_post(rounds, lights, records, client, data)
                 case 'GET', ['rounds', round_id]:
-                    return round_result(rounds, client, _number(round_id, '轮号', positive=True))
+                    rid = _number(round_id, '轮号', positive=True)
+                    return round_get(rounds, lights, records, client.urls, rid)
                 case 'POST', ['rounds', round_id, 'deliver']:
                     rid = _number(round_id, '轮号', positive=True)
                     rounds.get_round(rid)
-                    deliver_confirmed_pages(rounds.publication, client, rid)
-                    return round_result(rounds, client, rid)
+                    deliver_round(rounds, lights, client, rid)
+                    return round_get(rounds, lights, records, client.urls, rid)
                 case 'POST', ['rounds', round_id, 'change']:
-                    return handle_change_post(rounds, client, _number(round_id, '轮号', positive=True), data)
+                    rid = _number(round_id, '轮号', positive=True)
+                    if lights.get_config(rid) is not None:
+                        raise RoundConflict('测光轮沿用原装片，禁止普通右侧增选')
+                    return handle_change_post(rounds, client, rid, data)
+                case 'POST', ['rounds', round_id, 'light-check']:
+                    rid = _number(round_id, '轮号', positive=True)
+                    return handle_light_check_post(rounds, lights, records, client, rid, data)
+                case 'POST', ['rounds', round_id, 'light-reading']:
+                    rid = _number(round_id, '轮号', positive=True)
+                    return handle_light_reading_post(rounds, lights, records, client, rid, data)
                 case 'POST', ['rounds', round_id, 'finish']:
-                    return handle_finish_post(finish, _number(round_id, '轮号', positive=True), data)
+                    rid = _number(round_id, '轮号', positive=True)
+                    if lights.get_config(rid) is not None:
+                        return handle_light_finish_post(rounds, lights, records, client, rid, data)
+                    return handle_finish_post(finish, rid, data)
                 case 'GET', ['records', record_id]:
-                    return handle_archive_get(finish, _number(record_id, '单号', positive=True))
+                    rid = _number(record_id, '单号', positive=True)
+                    return handle_record_get(finish, rid)
         raise LookupError('无此导教通道')
 
     return _LabServer(address, dispatch, config.station_key)

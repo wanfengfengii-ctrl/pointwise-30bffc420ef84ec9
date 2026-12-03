@@ -49,7 +49,13 @@ class RoundStore:
         ''')
         self.publication.create_schema()
 
-    def open_round(self, proof_id, left, right):
+    def prepare_open(self, proof_id, left, right):
+        """Validate the ordinary initial selection against the frozen proof.
+
+        Light rounds reuse the same normal primary selection rules; the
+        feasibility plan is computed between prepare and issue so an
+        unsolvable light round leaves no round or page behind.
+        """
         proof = self.proofs.read_proof(proof_id)
         left_ids, right_ids = parse_choices(left), parse_choices(right)
         for side, ids, baseline in ((LEFT, left_ids, proof.left_baseline),
@@ -58,12 +64,19 @@ class RoundStore:
                 raise RoundConflict(f'{side} 初选须属于本站校样且包含基准片')
         if not all_pairs_compatible(proof.pairs, left_ids, right_ids):
             raise RoundConflict('初选中存在不能合框的组合')
+        return proof, left_ids, right_ids
+
+    def issue_round(self, proof, left_ids, right_ids):
         with self.db:
-            round_id = self.db.execute('INSERT INTO rounds (proof_id) VALUES (?)', (proof_id,)).lastrowid
-            left_page = PageOffer.issued(round_id, proof_id, LEFT, 1, proof.left_baseline, sorted(left_ids))
-            right_page = PageOffer.issued(round_id, proof_id, RIGHT, 1, proof.right_baseline, sorted(right_ids))
+            round_id = self.db.execute('INSERT INTO rounds (proof_id) VALUES (?)', (proof.proof_id,)).lastrowid
+            left_page = PageOffer.issued(round_id, proof.proof_id, LEFT, 1, proof.left_baseline, sorted(left_ids))
+            right_page = PageOffer.issued(round_id, proof.proof_id, RIGHT, 1, proof.right_baseline, sorted(right_ids))
             self.publication.record_pages((left_page, right_page))
-        return RoundOffer(round_id, proof_id, left_page, right_page)
+        return RoundOffer(round_id, proof.proof_id, left_page, right_page)
+
+    def open_round(self, proof_id, left, right):
+        proof, left_ids, right_ids = self.prepare_open(proof_id, left, right)
+        return self.issue_round(proof, left_ids, right_ids)
 
     def get_round(self, round_id):
         row = self.db.execute('SELECT proof_id FROM rounds WHERE round_id = ?', (round_id,)).fetchone()

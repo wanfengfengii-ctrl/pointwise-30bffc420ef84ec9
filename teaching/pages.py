@@ -71,6 +71,7 @@ def render_home():
         f'<label>通道 {index} 上界<input name="hi{index}" type="number" min="0" max="100" required></label>'
         for index in range(3)
     )
+    lamp_groups = _lamp_form_groups()
     return f'''
         <h1>白沚科学馆透色实验</h1>
         <section><h2>馆方色卡</h2>
@@ -100,4 +101,34 @@ def render_home():
             <label>右初选<input name="right" value="R0,R1" required></label>
             <button>开轮</button>
           </form>
+        </section>
+        <section><h2>开测光轮（灯档标签脱落）</h2>
+          <p>从冻结校样沿用普通初选，登记 2–4 个具名候选灯档与参照片；
+          系统核算装前参照与装后合框的可判通道，任一方式可行即开轮，无解返回 409 且不发页。
+          灯档全轮不变，每轮只实测一个通道一次；测光轮禁普通增选。</p>
+          <form method="post" action="/light-rounds">
+            <label>校样号<input name="proof_id" type="number" min="1" required></label>
+            <label>左初选（逗号分隔）<input name="left" value="L1" required></label>
+            <label>右初选（逗号分隔）<input name="right" value="R1" required></label>
+            <label>参照片通道 0<input name="ref0" type="number" min="0" max="100" value="1" required></label>
+            <label>参照片通道 1<input name="ref1" type="number" min="0" max="100" value="1" required></label>
+            <label>参照片通道 2<input name="ref2" type="number" min="0" max="100" value="100" required></label>
+            {lamp_groups}
+            <button>核算并开测光轮</button>
+          </form>
         </section>'''
+
+
+def _lamp_form_groups():
+    groups = []
+    for index in range(4):
+        groups.append(
+            f'''<fieldset style="border:1px solid #b9cec6;border-radius:.5rem;padding:.4rem .8rem;margin:.3rem 0">
+              <legend>候选灯档 {index + 1}（未用整组留空）</legend>
+              <label>灯档名称<input name="lamp{index}_name" placeholder="如 A"></label>
+              <label>增益通道 0<input name="lamp{index}_c0" type="number" min="0" max="100"></label>
+              <label>增益通道 1<input name="lamp{index}_c1" type="number" min="0" max="100"></label>
+              <label>增益通道 2<input name="lamp{index}_c2" type="number" min="0" max="100"></label>
+            </fieldset>'''
+        )
+    return ''.join(groups)
