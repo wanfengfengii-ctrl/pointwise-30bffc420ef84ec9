@@ -1,0 +1,7 @@
+[
+  {"card_id":"L0","side":"left","channels":[65,80,91],"reference":"BZ-L0","reference_label":"左半框基准片"},
+  {"card_id":"L1","side":"left","channels":[85,70,75],"reference":"BZ-L1","reference_label":"左半框加选片"},
+  {"card_id":"R0","side":"right","channels":[65,80,85],"reference":"BZ-R0","reference_label":"右半框基准片"},
+  {"card_id":"R1","side":"right","channels":[70,75,90],"reference":"BZ-R1","reference_label":"右半框初选片"},
+  {"card_id":"R2","side":"right","channels":[85,70,95],"reference":"BZ-R2","reference_label":"右半框换样片"}
+]
